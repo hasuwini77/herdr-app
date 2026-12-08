@@ -77,6 +77,7 @@ curl -fsSL "$download" -o "$tmp/app.tar.gz" || fail "download failed"
 [ "$(sha256 "$tmp/app.tar.gz")" = "$want" ] || fail "download is damaged (checksum mismatch); try again"
 tar -xzf "$tmp/app.tar.gz" -C "$tmp"
 mkdir -p "$bin"
+wslg=
 
 if [ "$os" = linux ]; then
   data=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -106,6 +107,9 @@ EOF
   # so a fresh install shows an empty page in the taskbar.
   command -v dbus-send >/dev/null 2>&1 &&
     dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
+  # WSLg lists apps from system folders only. Without an entry there, Windows
+  # shows a penguin in the taskbar, no Start menu shortcut and no pinning.
+  if [ -d /mnt/wslg ] && [ ! -e /usr/local/share/applications/herdr-app.desktop ]; then wslg=1; fi
 else
   apps="$HOME/Applications"
   app="$apps/Herdr.app"
@@ -143,6 +147,11 @@ if [ ! -e "$bin/herdr-core" ] && ! command -v herdr-core >/dev/null 2>&1; then
 fi
 
 say "Herdr is installed. Open it from your apps, or run: herdr-app"
+if [ -n "$wslg" ]; then
+  say "For the Herdr icon, a Start menu entry and taskbar pinning on Windows, also run:"
+  say "  sudo install -Dm644 \"$data/applications/herdr-app.desktop\" /usr/local/share/applications/herdr-app.desktop"
+  say "  sudo install -Dm644 \"$data/icons/hicolor/scalable/apps/herdr-app.svg\" /usr/share/icons/hicolor/scalable/apps/herdr-app.svg"
+fi
 case ":$PATH:" in
   *":$bin:"*) ;;
   *) say "Add $bin to your PATH to use herdr-app and hc from a terminal." ;;

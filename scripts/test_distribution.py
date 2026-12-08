@@ -118,6 +118,66 @@ exit 22''')
         local = "http://127.0.0.1:8000/e2e"
         self.assertEqual(self.download_url(f"{local}/app/1.0.0/a.tar.gz", releases=local), f"{local}/app/1.0.0/a.tar.gz?src=install")
 
+    def linux_installer(self, wslg, listed=False):
+        """What a full Linux install prints, with or without WSLg and a system launcher entry."""
+        home = self.bin / "home"
+        shutil.rmtree(home, ignore_errors=True)
+        (home / ".local/bin").mkdir(parents=True)
+        (home / ".local/bin/herdr-core").touch()
+        source = self.bin / "source/herdr-app"
+        source.mkdir(parents=True, exist_ok=True)
+        (source / "herdr-app").touch()
+        (source / "herdr-app.svg").touch()
+        archive = self.bin / "release.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(source, arcname="herdr-app")
+        sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+        manifest = self.bin / "manifest.json"
+        manifest.write_text('{"version":"1.0.0","targets":{"linux-x86_64":{"url":"release","sha256":"%s"}}}' % sha)
+        self.stub("curl", f'''url=; out=; prev=
+for a; do
+  if [ "$prev" = -o ]; then out=$a; else case $a in -*) ;; *) url=$a ;; esac; fi
+  prev=$a
+done
+case $url in */latest.json) cp "{manifest}" "$out" ;; release) cp "{archive}" "$out" ;; *) exit 97 ;; esac''')
+        for tool in ("update-desktop-database", "gtk-update-icon-cache", "dbus-send"):
+            self.stub(tool, "exit 0")
+        # Remap only the system folders in a scratch copy; production uses absolute paths.
+        system = self.bin / "system"
+        shutil.rmtree(system, ignore_errors=True)
+        if wslg:
+            (system / "wslg").mkdir(parents=True)
+        if listed:
+            (system / "applications").mkdir(parents=True)
+            (system / "applications/herdr-app.desktop").touch()
+        script = (ROOT / "distribution/install.sh").read_text()
+        script = script.replace("[ -d /mnt/wslg ]", f'[ -d "{system}/wslg" ]')
+        script = script.replace("[ ! -e /usr/local/share/applications/", f'[ ! -e "{system}"/applications/')
+        installer = self.bin / "install.sh"
+        installer.write_text(script)
+        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TEST_OS="Linux",
+                   TEST_ARCH="x86_64", HOME=str(home))
+        env.pop("XDG_DATA_HOME", None)
+        result = subprocess.run(["sh", str(installer)], cwd=ROOT, env=env,
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((home / ".local/share/applications/herdr-app.desktop").exists())
+        return result.stdout, home
+
+    def test_linux_installer_gives_the_system_launcher_commands_under_wslg(self):
+        out, home = self.linux_installer(wslg=True)
+        data = home / ".local/share"
+        self.assertIn(f'  sudo install -Dm644 "{data}/applications/herdr-app.desktop" '
+                      "/usr/local/share/applications/herdr-app.desktop\n", out)
+        self.assertIn(f'  sudo install -Dm644 "{data}/icons/hicolor/scalable/apps/herdr-app.svg" '
+                      "/usr/share/icons/hicolor/scalable/apps/herdr-app.svg\n", out)
+
+    def test_linux_installer_says_nothing_about_wslg_when_not_needed(self):
+        for wslg, listed in ((False, False), (True, True)):
+            with self.subTest(wslg=wslg, listed=listed):
+                out, _ = self.linux_installer(wslg=wslg, listed=listed)
+                self.assertNotIn("sudo", out)
+
     def mac_installer(self, signature, status, verify_status=0):
         home = self.bin / "home"
         (home / ".local/bin").mkdir(parents=True)

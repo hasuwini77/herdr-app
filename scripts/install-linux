@@ -30,3 +30,10 @@ update-desktop-database "$data/applications" 2>/dev/null || true
 command -v dbus-send >/dev/null 2>&1 &&
   dbus-send --session --type=signal /KIconLoader org.kde.KIconLoader.iconChanged int32:0 2>/dev/null || true
 echo "Installed herdr-app. Quit and reopen Herdr to use the new build."
+# WSLg lists apps from system folders only. Without an entry there, Windows
+# shows a penguin in the taskbar, no Start menu shortcut and no pinning.
+if [[ -d /mnt/wslg && ! -e /usr/local/share/applications/herdr-app.desktop ]]; then
+  echo "For the Herdr icon, a Start menu entry and taskbar pinning on Windows, also run:"
+  echo "  sudo install -Dm644 \"$data/applications/herdr-app.desktop\" /usr/local/share/applications/herdr-app.desktop"
+  echo "  sudo install -Dm644 \"$data/icons/hicolor/scalable/apps/herdr-app.svg\" /usr/share/icons/hicolor/scalable/apps/herdr-app.svg"
+fi
